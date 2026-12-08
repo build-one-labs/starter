@@ -50,7 +50,8 @@
         "eamodio.gitlens",
         "mhutchie.git-graph",
         "CircleCI.circleci",
-        "Anthropic.claude-code"
+        "Anthropic.claude-code",
+        "george-alisson.html-preview-vscode"
       ],
       "settings": {
         "editor.formatOnSave": true,

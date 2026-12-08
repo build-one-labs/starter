@@ -37,7 +37,8 @@
         "usernamehw.errorlens",
         "eamodio.gitlens",
         "mhutchie.git-graph",
-        "CircleCI.circleci"
+        "CircleCI.circleci",
+        "george-alisson.html-preview-vscode"
       ],
       "settings": {
         "chat.disableAIFeatures": true,
