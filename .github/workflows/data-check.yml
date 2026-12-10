@@ -83,7 +83,7 @@ jobs:
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
           # app-server-ts brings @buildone/swat-data, the framework's objects, and
           # @buildone/app-server-tslib, the rules. Without them the check fails.
-          focus-workspaces: app app-server-ts data
+          focus-workspaces: app-server-ts data
 
       - name: Check that the blueprint data imports cleanly
         if: steps.gate.outputs.run == 'true'

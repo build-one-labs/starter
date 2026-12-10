@@ -11,8 +11,8 @@
     "lint:fix": "([ -f .nuxt/eslint.config.mjs ] || nuxt prepare) && eslint . --fix"
   },
   "dependencies": {
-    "@buildone/web-framework-layer": "24.3.0-VG.554",
-    "@nuxt/ui": "^4.10.0",
+    "@buildone/web-framework-layer": "24.3.0-VG.555",
+    "@nuxt/ui": "^4.13.1",
     "@pinia/nuxt": "^0.11.3",
     "@primevue/forms": "^4.5.5",
     "@primevue/nuxt-module": "^4.5.5",

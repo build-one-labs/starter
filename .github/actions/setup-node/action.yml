@@ -13,7 +13,7 @@ inputs:
     required: false
     default: eu-central-1
   focus-workspaces:
-    description: 'Workspaces to focus install on (empty = full install)'
+    description: Workspaces to focus the install on, besides the root workspace, which is always focused with them (empty = full install)
     required: false
     default: ''
   current-platform-only:
@@ -63,10 +63,16 @@ runs:
         if [ "${{ inputs.current-platform-only }}" = "true" ]; then
           yarn config set supportedArchitectures --json '{"os":["current"],"cpu":["current"],"libc":["current"]}'
         fi
-        if [ -z "${{ inputs.focus-workspaces }}" ]; then
+        focus="${{ inputs.focus-workspaces }}"
+        if [ -z "$focus" ]; then
           yarn install --immutable
         else
-          yarn workspaces focus ${{ inputs.focus-workspaces }}
+          # The root workspace, named by package.json: `app` in most repositories, not in all.
+          root=$(node -p 'require("./package.json").name || ""')
+          if [ -n "$root" ]; then
+            case " $focus " in *" $root "*) ;; *) focus="$root $focus" ;; esac
+          fi
+          yarn workspaces focus $focus
         fi
         find node_modules -name "*.sh" -exec chmod +x {} \; 2>/dev/null || true
 

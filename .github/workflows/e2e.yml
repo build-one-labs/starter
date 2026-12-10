@@ -1,13 +1,16 @@
 name: E2E
+# Names the run after its scope and branch, so whoever dispatched it can find it
+# among the others (`gh run list --workflow e2e.yml`).
+run-name: E2E ${{ inputs.tests || 'full suite' }} on ${{ github.ref_name }}
 
-# Runs the Playwright suite in `src/e2e` against a disposable full stack: a
-# Neon database branch of its own, the application containers on the runner, and
-# fresh data imported before the first spec. Nothing here touches a deployed
-# environment.
+# Runs the Playwright suite in `src/e2e` against a disposable full stack on the
+# runner: its own Postgres databases, the application containers, and fresh data
+# imported before the first spec. Nothing here touches a deployed environment.
 #
-# Nightly, and on demand. Not on pull requests: a run boots the whole stack and
-# resets the CI database branch, which is minutes and a shared resource — worth
-# it once a night and when somebody asks for it, not on every push.
+# Nightly, and on demand. Not on pull requests: a run boots the whole stack,
+# which is minutes — worth it once a night and when somebody asks for it, not on
+# every push. To check a change before merging, push the branch and dispatch
+# this workflow on it, with `tests` set to the specs the change touches.
 
 on:
   schedule:
@@ -20,14 +23,25 @@ on:
         type: number
         required: false
         default: 2
+      tests:
+        description: 'Spec paths or Playwright arguments, space-separated (e.g. tests/smoke tests/sanity/orders.spec.ts, or --repeat-each=10 --retries=0 to probe a flaky test). Empty runs the full suite.'
+        type: string
+        required: false
+        default: ''
+      web-app-mode:
+        description: 'production (a build of the web-app, served by node) or dev (the Nuxt dev server, as in a workspace, with DevTools).'
+        type: choice
+        options: [production, dev]
+        required: false
+        default: production
 
 permissions:
   contents: read
 
-# Every run imports with --clear into the same CI database branch. Queue manual
-# and nightly runs so they can never reset each other's fixtures mid-suite.
+# A run has its databases to itself, so runs on different branches run side by
+# side. On one branch they queue: a second dispatch waits for the first.
 concurrency:
-  group: e2e-${{ github.repository }}
+  group: e2e-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -74,87 +88,158 @@ jobs:
     timeout-minutes: 120
     env:
       WORKSPACE_ROOT: ${{ github.workspace }}
-      # Names the Neon branch this run works in, so CI never lands on a
-      # developer's.
-      GITHUB_USER: github-actions
-      B1_DATABASE_SERVER_TYPE: neon
+      # Postgres containers on the runner rather than a Neon branch. Hosted
+      # runners are in US regions and Neon in Frankfurt, so every query paid
+      # ~145 ms; on Build.One's own suite that was ~30% of a run, and the test
+      # data import took minutes instead of seconds (B1-1831).
+      B1_DATABASE_SERVER_TYPE: local
       B1_AUTHENTICATION_SERVER_TYPE: remote
       # With no auth_server container to fall back on, the stack needs this by
-      # name: root.deployment.config.json resolves `authenticationUrl` from
-      # `${AUTH_URL:-http://auth_server:3000}`, and the guard calls getSession()
-      # before it checks whether a route is public — so an unset AUTH_URL is not
-      # a degraded run, it is HTTP 500 on every request including
-      # /api/healthcheck, and a stack that never reports healthy.
-      #
-      # The b1-secrets step below also fetches it, and `preflight` names it too,
-      # but a job environment does not carry across jobs and the secret store is
-      # not this job's to depend on. Pinned here, the run works whichever way
-      # the value arrives.
+      # name: an unset AUTH_URL is HTTP 500 on every request, /api/healthcheck
+      # included. The b1-secrets step below also fetches it, but a job
+      # environment does not carry across jobs; pinned here, the run works
+      # whichever way the value arrives.
       AUTH_URL: ${{ secrets.AUTH_URL }}
       E2E_WORKERS: ${{ inputs.workers || 2 }}
+      # A production build of the web-app, served by node, unless the run asks
+      # for the dev server. A dev-mode page load fetches over a thousand modules;
+      # built, Build.One's suite needed half the test time, and it tests what
+      # ships (B1-1771).
+      B1_WEB_APP_COMMAND: ${{ inputs.web-app-mode != 'dev' && 'node .output/server/index.mjs' || '' }}
+      B1_WEB_APP_NODE_ENV: ${{ inputs.web-app-mode != 'dev' && 'production' || '' }}
     steps:
       - uses: actions/checkout@v5
 
       # One organization key, and everything else this job needs — the AWS pair
-      # for the package registry, the Neon credentials, the test user's key —
-      # comes back from the secret store as job environment.
+      # for the package registry, the test user's key — comes back from the
+      # secret store as job environment.
       - name: Fetch this repository's secrets
         uses: ./.github/actions/b1-secrets
         with:
           auth-url: ${{ secrets.AUTH_URL }}
           api-key: ${{ secrets.B1_ORG_API_KEY }}
-          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY NEON_API_KEY NEON_PROJECT_ID
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY
 
       - uses: ./.github/actions/setup-node
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app app-server-ts web-app data e2e
+          focus-workspaces: app-server-ts web-app data e2e
 
       - name: Prepare the runner
         run: |
           yarn b1 prepare-runner
-      - name: Bootstrap the test database
-        run: yarn b1 database checkout
+
+      # The databases are created empty on this runner and removed with it, so a
+      # password generated for the run protects all there is to protect; a
+      # stored one would only be another secret to rotate.
+      - name: Credentials for the test databases
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "B1_LOCAL_DATABASE_CREDENTIALS=build_one:$password" >> "$GITHUB_ENV"
+
+      # Built before the stack starts, into the folder the web-app container
+      # mounts; B1_WEB_APP_COMMAND above then serves it. The type check is off:
+      # a type error is the build's job to report, not a reason for the E2E run
+      # to produce no results.
+      - name: Build the web-app for production
+        if: inputs.web-app-mode != 'dev'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          NUXT_TYPECHECK: 'false'
+        run: yarn workspace web-app build
+
+      # What this repository's own stack needs before it starts, kept out of
+      # this file so the file stays the one Build.One ships and updates. The
+      # script runs with the job's environment and can add to it through
+      # $GITHUB_ENV: a value the stack requires, generated for the run.
+      - name: Prepare this repository's stack
+        if: hashFiles('.github/scripts/e2e-before-stack.sh') != ''
+        run: bash .github/scripts/e2e-before-stack.sh
+
       - name: Start the application stack
         run: yarn b1 up
       - name: Wait for the application stack
         run: yarn b1 wait-for-stack
-      # --clear both times: this database branch is the suite's, and a run that
-      # inherits the last one's rows is a run whose failures are somebody
-      # else's.
       - name: Import test data
         run: |
           yarn b1 import --clear
           yarn b1 import-app --clear
 
-      # Split, rather than the single `--with-deps` this used to be. That form
-      # does two unrelated things — `sudo apt-get install` for ~30 system
-      # libraries, then a ~170MB browser download — and prints nothing until
-      # both finish, so when it once ran for 50 minutes there was no way to tell
-      # which half was stuck. Two steps with two timeouts answer that from the
-      # run page alone.
-      #
-      # The apt half is unattended, and on Ubuntu 24.04 an unattended install
-      # can stop on a needrestart prompt and wait for an answer that is never
-      # coming. These two variables are the usual cure and cost nothing if that
-      # was not the cause — the hang was never reproduced with logs, so treat
-      # them as a hypothesis and the timeouts as the actual protection.
+      # Chromium and its system packages come from a cache. The package mirror
+      # is sometimes slow (21.5 MB once took almost 8 minutes), and apt installs
+      # from its archive directory when the file is already there; the browser
+      # is cached per Playwright version.
+      - name: Restore Chromium's system packages
+        id: chromium-debs
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/chromium-debs
+          # Never an exact hit: the newest cache under the prefix is restored,
+          # and a changed package set is saved under its own key below.
+          key: chromium-debs-${{ runner.os }}-restore
+          restore-keys: chromium-debs-${{ runner.os }}-
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+        working-directory: src/e2e
+      - name: Restore the Chromium browser
+        id: chromium-browser
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # Two steps with a timeout each, so a hang says which half it is in. On
+      # Ubuntu 24.04 an unattended apt install can stop on a needrestart prompt;
+      # the two variables keep it from asking.
       - name: Install Chromium's system dependencies
+        id: chromium-deps
         timeout-minutes: 10
         env:
           DEBIAN_FRONTEND: noninteractive
           NEEDRESTART_MODE: a
-        run: yarn workspace e2e exec playwright install-deps chromium
-
+          DEBS: ${{ runner.temp }}/chromium-debs
+        run: |
+          if compgen -G "$DEBS/*.deb" > /dev/null; then sudo cp "$DEBS"/*.deb /var/cache/apt/archives/; fi
+          yarn workspace e2e exec playwright install-deps chromium
+          # Only the packages this install used: an updated package replaces its
+          # old file, so the cache keeps the set install-deps needs now.
+          rm -rf "$DEBS" && mkdir -p "$DEBS"
+          cp /var/cache/apt/archives/*.deb "$DEBS"/ 2>/dev/null || true
+          echo "key=chromium-debs-${RUNNER_OS}-$(ls "$DEBS" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Install Chromium
         timeout-minutes: 10
         run: yarn workspace e2e exec playwright install chromium
+      - name: Save Chromium's system packages
+        if: steps.chromium-deps.outputs.key != steps.chromium-debs.outputs.cache-matched-key
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/chromium-debs
+          key: ${{ steps.chromium-deps.outputs.key }}
+      - name: Save the Chromium browser
+        if: steps.chromium-browser.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium-browser.outputs.cache-primary-key }}
 
       - name: Run E2E tests
         env:
+          # The framework database, published on the runner. The suite gives
+          # the test user its roles there (src/e2e/utils/roles.ts): a fresh
+          # database has none. Only this step gets it: the stack reads
+          # B1_DATABASE_URL too, and inside its containers localhost is not this.
+          B1_DATABASE_URL: postgres://${{ env.B1_LOCAL_DATABASE_CREDENTIALS }}@localhost:5432/b1?sslmode=disable
           E2E_BASE_URL: http://localhost:8080
-        run: yarn workspace e2e test:e2e
+          # Through the environment, never interpolated into the script.
+          E2E_TESTS: ${{ inputs.tests }}
+        run: |
+          read -ra args <<< "$E2E_TESTS"
+          yarn workspace e2e test:e2e "${args[@]}"
 
       # Kept even when the suite passes: a run that was slow or flaky is read
       # from the stack log, and by then the runner is gone. `ps --all` catches
