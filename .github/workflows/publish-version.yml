@@ -46,7 +46,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app app-server-ts data
+          focus-workspaces: app-server-ts data
 
       - name: Build
         run: yarn workspace app-server-ts build
@@ -152,7 +152,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app web-app
+          focus-workspaces: web-app
           current-platform-only: 'true'
 
       - name: Build
@@ -265,7 +265,7 @@ jobs:
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
           # Generation loads @buildone/app-server-tslib/infra, whose peer dependencies, and
           # @buildone/swat-data, are installed by these workspaces and not by the root.
-          focus-workspaces: app app-server-ts data
+          focus-workspaces: app-server-ts data
           current-platform-only: 'true'
 
       - uses: aws-actions/configure-aws-credentials@v6

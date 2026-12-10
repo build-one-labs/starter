@@ -11,8 +11,6 @@ name: Database migrations
 
 on:
   pull_request:
-    branches:
-      - develop
     # labeled and unlabeled: the multiple-migrations label changes the result.
     types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
@@ -34,6 +32,10 @@ concurrency:
 
 jobs:
   check:
+    # Pull requests into the branch work is merged into: develop, unless the repository variable
+    # B1_DEVELOPMENT_BRANCH names another (main, in a repository without develop). A release pull
+    # request brings migrations that were checked on their way into that branch.
+    if: github.base_ref == (vars.B1_DEVELOPMENT_BRANCH || 'develop')
     runs-on: ubuntu-24.04
     services:
       # Throwaway: the migrations are applied here and the databases dropped afterwards.
@@ -84,7 +86,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app app-server-ts data
+          focus-workspaces: app-server-ts data
 
       - name: Check the migrations
         if: steps.gate.outputs.run == 'true'

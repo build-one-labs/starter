@@ -77,7 +77,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app app-server-ts
+          focus-workspaces: app-server-ts
       - run: yarn workspace app-server-ts build
 
   lint-app-server-ts:
@@ -101,7 +101,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app app-server-ts
+          focus-workspaces: app-server-ts
       - run: yarn workspace app-server-ts lint
 
   build-web-app:
@@ -125,7 +125,7 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app web-app
+          focus-workspaces: web-app
           current-platform-only: 'true'
       - run: yarn workspace web-app build
       - uses: ./.github/actions/check-native-files
@@ -151,5 +151,5 @@ jobs:
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
-          focus-workspaces: app web-app
+          focus-workspaces: web-app
       - run: yarn workspace web-app lint

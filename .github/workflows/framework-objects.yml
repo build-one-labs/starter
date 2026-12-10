@@ -80,7 +80,7 @@ jobs:
           aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
           # app-server-ts brings @buildone/swat-data, the framework's objects. Without
           # it the check cannot run, and fails.
-          focus-workspaces: app app-server-ts data
+          focus-workspaces: app-server-ts data
 
       - name: Check that the framework's objects are left alone
         if: steps.gate.outputs.run == 'true'
