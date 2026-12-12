@@ -35,7 +35,13 @@ jobs:
     # Pull requests into the branch work is merged into: develop, unless the repository variable
     # B1_DEVELOPMENT_BRANCH names another (main, in a repository without develop). A release pull
     # request brings migrations that were checked on their way into that branch.
-    if: github.base_ref == (vars.B1_DEVELOPMENT_BRANCH || 'develop')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' database-migrations ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' database-migrations,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',database-migrations ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',database-migrations,'))) &&
+      (github.base_ref == (vars.B1_DEVELOPMENT_BRANCH || 'develop'))
     runs-on: ubuntu-24.04
     services:
       # Throwaway: the migrations are applied here and the databases dropped afterwards.
