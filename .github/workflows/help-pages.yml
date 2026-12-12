@@ -34,6 +34,12 @@ jobs:
   # provisioned yet gets a notice here instead of a red check on every pull
   # request. A step `if:` cannot read the `secrets` context, hence a job.
   preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' help-pages ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' help-pages,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',help-pages ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',help-pages,'))
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.check.outputs.ready }}

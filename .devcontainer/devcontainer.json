@@ -37,7 +37,6 @@
         "usernamehw.errorlens",
         "eamodio.gitlens",
         "mhutchie.git-graph",
-        "CircleCI.circleci",
         "george-alisson.html-preview-vscode"
       ],
       "settings": {

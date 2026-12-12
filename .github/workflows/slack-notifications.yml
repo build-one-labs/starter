@@ -1,0 +1,93 @@
+name: Slack notifications
+
+# Posts to Slack when a watched workflow fails on the default branch, or on a
+# tag (Publish Tag, B1-1877), and once more when it is green again (B1-1876).
+# Pull request runs are never posted, nor runs a person dispatched on a branch.
+#
+# One workflow watches the others through workflow_run, rather than a notify
+# job in each of them: nothing else changes, and a run started by another
+# workflow (the nightly E2E run and demo deployment) is covered like any other.
+# workflow_run only fires for a workflow file on the default branch.
+#
+# `workflows` lists workflow names. A name no workflow in this repository has
+# matches nothing, so the list is the same everywhere: Build.One's own
+# (Nightly, Sync Tags, Deploy Branch) next to the ones every repository has.
+# Add the name of any workflow of your own worth watching.
+#
+# It posts as a Slack app: the secrets `slack-ci-bot-token` (the app's bot token,
+# with chat:write and channels:history, or groups:history for a private channel)
+# and `slack-ci-channel` (the channel ID; invite the app there) in the B1 secret
+# store. Store them at organization level for one channel for every repository,
+# or scope `slack-ci-channel` to a repository for a channel of its own. Without
+# them nothing is posted, and the run still succeeds. Create the app from
+# .github/actions/slack-notify/slack-app-manifest.yml; the steps are in it.
+#
+# Shipped to customer repositories by the B1-1876 migration, which leaves a file
+# that differs from this one as it is.
+
+on:
+  workflow_run:
+    workflows:
+      - Build
+      - Audit
+      - Security
+      - E2E
+      - Neon Branch Sweep
+      - Repository layout
+      - Nightly
+      - Sync Tags
+      - Deploy Branch
+      - Publish Tag
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+# One notify job at a time per watched workflow and branch. Each job reads the
+# channel, decides, then posts: two at once would both find no open incident
+# and start two threads, or post a failure after the recovery that should have
+# closed it. GitHub keeps one waiting run per group, so a third run finishing in
+# the same minute replaces the waiting one; that one rarely is the newest, which
+# is the only run that speaks anyway.
+concurrency:
+  group: slack-notify-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    # Filtered here as well as in the action, so a pull request's run does not
+    # even start a job. Which runs are reported is decided in the action
+    # (slack-notify.mjs): unattended ones only, and only the newest. Off the
+    # default branch, two kinds of run get through for Publish Tag, and only the
+    # action can look up whether the name is a tag: a push (a tag run's branch is
+    # the tag), and a run titled "<workflow> <name>" (a dispatch of a tag, which
+    # runs on whatever branch it was started on).
+    if: >-
+      (github.event.workflow_run.head_branch == github.event.repository.default_branch ||
+       github.event.workflow_run.event == 'push' ||
+       startsWith(github.event.workflow_run.display_title, format('{0} ', github.event.workflow_run.name))) &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.event != 'pull_request_target' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.conclusion != 'skipped'
+    env:
+      B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The default branch, never the watched run's code: workflow_run has
+      # secrets, so it must not run what a pull request brought.
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+      # A step `if:` cannot read the `secrets` context, hence the job env.
+      - uses: ./.github/actions/b1-secrets
+        if: env.B1_ORG_API_KEY != ''
+        with:
+          auth-url: ${{ secrets.AUTH_URL }}
+          api-key: ${{ secrets.B1_ORG_API_KEY }}
+      - uses: ./.github/actions/slack-notify
+        with:
+          bot-token: ${{ env.SLACK_CI_BOT_TOKEN }}
+          channel: ${{ env.SLACK_CI_CHANNEL }}

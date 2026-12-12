@@ -37,6 +37,8 @@ on:
 
 permissions:
   contents: read
+  # The preflight job reads which commit the last scheduled run tested.
+  actions: read
 
 # A run has its databases to itself, so runs on different branches run side by
 # side. On one branch they queue: a second dispatch waits for the first.
@@ -53,9 +55,16 @@ jobs:
   # read the `secrets` context, which is why this is a job with an output
   # rather than a condition on each step below.
   preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' e2e ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' e2e,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',e2e ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',e2e,'))
     runs-on: ubuntu-24.04
     outputs:
       ready: ${{ steps.check.outputs.ready }}
+      tested: ${{ steps.tested.outputs.tested }}
     env:
       AUTH_URL: ${{ secrets.AUTH_URL }}
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
@@ -81,9 +90,34 @@ jobs:
           echo "::error title=E2E::${names} not set for this repository. An organization secret must have this repository in its selected-repositories list to be visible here."
           exit 1
 
+      # A scheduled run tests a commit once (B1-1704). When an earlier scheduled
+      # run of this same commit ran the suite, nothing has been merged since,
+      # and the run ends here. That was most nights in a repository nobody was
+      # working in, at up to an hour of runner time each. Runs that skipped the
+      # suite (no secrets yet, or this check) never count. Started by hand, the
+      # suite always runs. Any doubt (an API error, no earlier run) runs it too.
+      - name: Check whether this commit was tested
+        id: tested
+        if: github.event_name == 'schedule' && steps.check.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Oldest first: the first scheduled run of a commit is the one that tested it.
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e.yml/runs?event=schedule&status=completed&head_sha=${GITHUB_SHA}&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != ${GITHUB_RUN_ID}) | .id] | reverse | .[]") || exit 0
+          for id in ${runs}; do
+            ran=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" \
+              --jq '[.jobs[] | select(.name == "test-e2e" and (.conclusion == "success" or .conclusion == "failure"))] | length') || exit 0
+            if [[ "${ran}" =~ ^[1-9] ]]; then
+              echo "tested=true" >> "${GITHUB_OUTPUT}"
+              echo "::notice title=E2E skipped::${GITHUB_SHA::7} was tested by the scheduled run ${id}, and nothing has been merged since. Run the workflow by hand to test it again."
+              exit 0
+            fi
+          done
+
   test-e2e:
     needs: preflight
-    if: needs.preflight.outputs.ready == 'true'
+    if: needs.preflight.outputs.ready == 'true' && needs.preflight.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
