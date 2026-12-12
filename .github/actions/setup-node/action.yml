@@ -31,12 +31,21 @@ runs:
         aws-secret-access-key: ${{ inputs.aws-secret-access-key }}
         aws-region: ${{ inputs.aws-region }}
 
+    # Inputs reach the scripts of this action through `env:`, never pasted into
+    # them: an expression in a script is expanded before the shell reads it, so
+    # its value would run as code (B1-1882).
     - name: Get CodeArtifact token
       shell: bash
-      run: |
+      env:
+        REGION: ${{ inputs.aws-region }}
+      # The step writes the token to the job environment ($GITHUB_ENV), because
+      # every later yarn call in the job reads it. What it writes is the token
+      # AWS returned, not anything a pull request or an input controls. The
+      # marker is on this line because zizmor reads YAML comments only.
+      run: | # zizmor: ignore[github-env]
         TOKEN=$(aws codeartifact get-authorization-token \
           --domain buildone --domain-owner 653306034207 \
-          --region ${{ inputs.aws-region }} --query authorizationToken --output text)
+          --region "$REGION" --query authorizationToken --output text)
         if [ -z "$TOKEN" ]; then
           echo "ERROR: Failed to get CodeArtifact token"
           exit 1
@@ -59,11 +68,14 @@ runs:
 
     - name: Install dependencies
       shell: bash
+      env:
+        CURRENT_PLATFORM_ONLY: ${{ inputs.current-platform-only }}
+        FOCUS_WORKSPACES: ${{ inputs.focus-workspaces }}
       run: |
-        if [ "${{ inputs.current-platform-only }}" = "true" ]; then
+        if [ "$CURRENT_PLATFORM_ONLY" = "true" ]; then
           yarn config set supportedArchitectures --json '{"os":["current"],"cpu":["current"],"libc":["current"]}'
         fi
-        focus="${{ inputs.focus-workspaces }}"
+        focus="$FOCUS_WORKSPACES"
         if [ -z "$focus" ]; then
           yarn install --immutable
         else

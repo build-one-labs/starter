@@ -1,0 +1,34 @@
+# Slack app manifest for the Slack notifications workflow (B1-1876).
+#
+# Create the app from it: https://api.slack.com/apps → Create New App →
+# From a manifest → pick the workspace → paste this file. Then:
+#   1. Install App → Install to Workspace, and copy the Bot User OAuth Token (xoxb-…).
+#   2. In Slack, invite the app to the notification channel (/invite @B1 CI) and
+#      copy the channel's ID (channel name → About → at the bottom, C…).
+#   3. Store both in the auth console under Secrets, at organization level:
+#      slack-ci-bot-token (the token) and slack-ci-channel (the channel ID).
+#
+# Scopes: chat:write posts and edits the app's messages; channels:history (and
+# groups:history, for a private channel) reads the channel's recent messages to
+# find the open incident's thread. Rename the app if you like; nothing depends
+# on its name.
+#
+# token_rotation_enabled must stay false: with rotation on, the bot token
+# expires after 12 hours and every notify job fails with invalid_auth.
+display_information:
+  name: B1 CI
+  description: Posts failing and recovered GitHub workflow runs
+features:
+  bot_user:
+    display_name: B1 CI
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - channels:history
+      - groups:history
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

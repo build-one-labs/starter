@@ -38,16 +38,38 @@ not an isolated dev server.
 
 ## Running
 
+**Run the suite in GitHub Actions rather than in your workspace.** A Codespace
+or workspace has too little CPU and memory for the stack plus a browser: the
+suite crawls there, times out, and slows the stack for everyone using it. Push
+your branch and start the E2E workflow on it, with the specs your change touches
+(or no `tests` for the whole suite):
+
 ```bash
-# All tests (headless)
-yarn workspace e2e test:e2e
+git push -u origin HEAD
+branch=$(git branch --show-current); since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+gh workflow run e2e.yml --ref "$branch" -f tests="tests/sanity/orders.spec.ts"
+# Wait for *this* run: the newest one on the branch may be an older, finished one.
+until run=$(gh run list --workflow e2e.yml --branch "$branch" --event workflow_dispatch --json databaseId,createdAt \
+    -q "[.[] | select(.createdAt >= \"$since\")][0].databaseId") && [ -n "$run" ]; do sleep 5; done
+gh run watch "$run" --exit-status   # then: gh run view "$run" --log-failed
+```
+
+Or start it from **Actions → E2E → Run workflow**. If `gh workflow run`
+answers `HTTP 403: Resource not accessible by integration`, start it there.
+
+A coding agent asks you before running more than the spec it is writing, and
+recommends the workflow; answer "in the workspace" only on a machine with room
+for it. See `node_modules/@buildone/swat-cli/knowledge/architecture_info/testing.md`,
+"E2E Testing with Playwright".
+
+In the workspace, against the running stack, run the spec you are writing:
+
+```bash
+# The spec you are writing
+yarn workspace e2e test:e2e tests/smoke/app-loads.spec.ts
 
 # Interactive UI mode (best for authoring)
 yarn workspace e2e test:e2e:ui
-
-# A single suite or file
-yarn workspace e2e test:e2e tests/smoke
-yarn workspace e2e test:e2e tests/smoke/app-loads.spec.ts
 
 # Open the last HTML report
 yarn workspace e2e test:e2e:report
@@ -70,13 +92,12 @@ Signing in has two paths, tried in order:
    so the key is exchanged for one: the auth server issues a single-use,
    60-second handoff code (`/api/auth/mcp/handoff/issue`), and the app server's
    `/service/swat/mcp/sso` endpoint redeems it and forwards the `Set-Cookie`.
-   This is the only path that works in a **default workspace**, where
-   `B1_AUTHENTICATION_SERVER_TYPE` is `remote`, so a password matches no user on
-   the shared auth server.
+   This is the path a workspace uses: it signs in at the hosted auth server at
+   `AUTH_URL`, where a password matches no user.
 2. **The test user's form login**, via `LoginPage`, with `B1_E2E_USER_EMAIL`
-   (default `e2e_test@build.one`) and `B1_E2E_USER_PASSWORD`. Right for a
-   workspace running its **own** auth server, which seeds the test user from
-   them, and for anyone holding real credentials for the environment they are
+   (default `e2e_test@build.one`) and `B1_E2E_USER_PASSWORD`. Right against an
+   auth server you run yourself (`B1_LOCAL_AUTH_URL`) that has the test user,
+   and for anyone holding real credentials for the environment they are
    pointing at.
 
 If both fail the error names each attempt and why — including the API-key
@@ -121,21 +142,22 @@ src/e2e/
 
 ## CI
 
-`.github/workflows/e2e.yml` runs the suite on a GitHub runner: it creates or
-reuses a dedicated Neon database branch, launches a disposable full stack,
-imports fresh data and runs the suite against `http://localhost:8080`. The HTML
-report, JUnit XML, stack diagnostics and failure traces are kept as the
-`e2e-results` artifact for seven days.
+`.github/workflows/e2e.yml` runs the suite on a GitHub runner, nightly and on
+demand. A run starts the whole stack with empty Postgres databases on the
+runner, imports fresh data, serves a production build of the web-app (the
+`web-app-mode` input switches to the dev server) and runs what the `tests`
+input names against `http://localhost:8080`; the `workers` input tunes
+Playwright's concurrency. The HTML report, JUnit XML, stack diagnostics and
+failure traces are kept as the run's `e2e-results-<run id>-<attempt>` artifact
+for seven days.
 
-It runs nightly, and on demand from **Actions → E2E → Run workflow** — where the
-`workers` input tunes Playwright's concurrency for a larger runner. Spec files
-run in parallel; tests within one spec stay sequential so they can share data.
+Is a test flaky? Run it alone with `tests` set to
+`tests/sanity/orders.spec.ts --repeat-each=10 --retries=0`.
 
 The run needs `AUTH_URL` and `B1_ORG_API_KEY` in the repository's Actions
-secrets; everything else it needs (the AWS pair, the Neon credentials, the test
-user's key) is fetched from the secret store with them. A scheduled run in a
-repository that has not provisioned that pair yet ends early with a notice
-rather than a failure.
+secrets; everything else it needs is fetched from the secret store with them.
+A scheduled run in a repository that has not provisioned that pair yet ends
+early with a notice rather than a failure.
 
 ## Notes
 

@@ -41,6 +41,12 @@ concurrency:
 
 jobs:
   check:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' framework-objects ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' framework-objects,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',framework-objects ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',framework-objects,'))
     runs-on: ubuntu-24.04
     steps:
       # Depth 2 for HEAD^1, the merge commit's first parent: exactly what this pull

@@ -26,6 +26,12 @@ permissions:
 
 jobs:
   sweep:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' neon-branch-sweep ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' neon-branch-sweep,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',neon-branch-sweep ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',neon-branch-sweep,'))
     env:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
