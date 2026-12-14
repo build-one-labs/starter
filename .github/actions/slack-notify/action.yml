@@ -1,0 +1,45 @@
+name: 'Slack notify'
+description: >
+  Post a finished workflow run to Slack when it failed, or when it is the first
+  green run after a failure. Use it in a workflow triggered by workflow_run.
+
+# WHY (B1-1876)
+# A failing develop build or scheduled job used to be noticed only by whoever
+# opened the Actions tab. This reports it where the team already is, and once
+# more when it is fixed, so the channel says what is broken right now without
+# a message for every green run. A Slack app rather than a webhook, so each
+# incident is one thread: repeated failures and the recovery reply under the
+# first failure, which is edited to say it was fixed. Pull request runs are never reported: their
+# author sees them on the pull request.
+#
+# The decision logic is in slack-notify.mjs (and tested there); this file only
+# wires it up. Shipped to customer repositories by the B1-1876 migration, whose
+# template a test keeps identical to this copy.
+
+inputs:
+  bot-token:
+    description: >
+      Slack bot token (xoxb-…) of a Slack app with chat:write and channels:history
+      (groups:history for a private channel), invited to the channel. Empty: the
+      run's verdict is logged as a notice and nothing is posted, so a repository
+      without Slack is not failed by this.
+    required: false
+    default: ''
+  channel:
+    description: 'Slack channel ID (C…) to post to. Empty: as for bot-token.'
+    required: false
+    default: ''
+  github-token:
+    description: 'Token that reads the run history (needs actions: read).'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: 'composite'
+  steps:
+    - shell: bash
+      env:
+        SLACK_BOT_TOKEN: ${{ inputs.bot-token }}
+        SLACK_CHANNEL: ${{ inputs.channel }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "${GITHUB_ACTION_PATH}/slack-notify.mjs"

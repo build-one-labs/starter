@@ -25,11 +25,9 @@ on:
       B1_ORG_API_KEY:
         required: false
 
-# `contents: write` so the version job can push the tag; `statuses: write` so the
-# marker job can set the commit status.
+# Read-only by default; each job below is granted what it needs (B1-1882).
 permissions:
-  contents: write
-  statuses: write
+  contents: read
 
 env:
   AWS_REGION: eu-central-1
@@ -39,6 +37,8 @@ jobs:
   # Compute the version and create + push the tag on the dispatched branch.
   # ---------------------------------------------------------------------------
   version:
+    permissions:
+      contents: write # pushes the tag
     env:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04

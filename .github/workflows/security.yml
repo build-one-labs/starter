@@ -1,0 +1,393 @@
+name: Security
+
+# The security checks the nightly dependency audit (audit.yml) does not make.
+# Each is one `b1 security <check>`: the Build.One CLI runs a free, open-source
+# scanner as a container image pinned by digest and writes what it found to the
+# run page and an artifact. Scanner versions come with the CLI, so `b1 update`
+# moves them along; this file does not change for a new one.
+#
+#   Every pull request   secrets (Gitleaks), workflows (zizmor)
+#                        fail on what the pull request ADDS
+#   Weekly               secrets, workflows, source (Semgrep), outdated
+#                        dependencies, the published images (Trivy) with a
+#                        bill of materials each, and the running application
+#                        (OWASP ZAP baseline) — report only
+#   On demand            Run workflow with a `version`: that version's images
+#                        and their bills of materials, nothing else
+#
+# A pull request is compared with its base branch, so findings the repository
+# already has do not fail it; the weekly run is where those are listed. To run
+# a check locally: `b1 security secrets`, `b1 security workflows --base develop`.
+# See node_modules/@buildone/swat-cli/knowledge/architecture_info/security-checks.md.
+
+on:
+  pull_request:
+  schedule:
+    - cron: '0 4 * * 1' # Mondays at 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'A published version (e.g. 1.4.0): scan only its images and write their bills of materials. Empty runs every check.'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REPORT_DIR: security-reports
+
+jobs:
+  # Installing the CLI needs the package registry, and its credentials come from
+  # the secret store through two Actions secrets. A repository that has not been
+  # provisioned yet gets a notice here instead of a red check on every pull
+  # request. A step `if:` cannot read the `secrets` context, hence a job.
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' security ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' security,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',security ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',security,'))
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    env:
+      AUTH_URL: ${{ secrets.AUTH_URL }}
+      B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
+    steps:
+      - name: Check the credentials this run needs
+        id: check
+        run: |
+          if [[ -n "${AUTH_URL}" && -n "${B1_ORG_API_KEY}" ]]; then
+            echo "ready=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice title=Security checks skipped::AUTH_URL and B1_ORG_API_KEY are not set for this repository, so the CLI cannot be installed."
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  # Committed secrets and the workflows in .github. On a pull request each
+  # fails for what the pull request adds; on the weekly run both only report.
+  changes:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true' && inputs.version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The pull request's commits, not only its merge commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch this repository's secrets
+        uses: ./.github/actions/b1-secrets
+        with:
+          auth-url: ${{ secrets.AUTH_URL }}
+          api-key: ${{ secrets.B1_ORG_API_KEY }}
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY
+
+      - uses: ./.github/actions/setup-node
+        with:
+          aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
+          focus-workspaces: data
+
+      # On a pull request HEAD is the merge commit; its first parent is the
+      # base branch.
+      - name: Scan for committed secrets
+        env:
+          EVENT: ${{ github.event_name }}
+          WORKSPACE_ROOT: ${{ github.workspace }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            yarn b1 security secrets --base 'HEAD^1' --out-dir "$REPORT_DIR"
+          else
+            yarn b1 security secrets --fail-on none --out-dir "$REPORT_DIR"
+          fi
+
+      - name: Audit the workflows
+        if: always()
+        env:
+          EVENT: ${{ github.event_name }}
+          WORKSPACE_ROOT: ${{ github.workspace }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            yarn b1 security workflows --base 'HEAD^1' --out-dir "$REPORT_DIR"
+          else
+            yarn b1 security workflows --fail-on none --out-dir "$REPORT_DIR"
+          fi
+
+      # The secrets report is redacted: it names the file and the rule, never
+      # the secret.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-changes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-reports
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Static analysis of the code, and which dependencies have a newer release
+  # (a step of the nightly audit until B1-1860). Weekly, and report only: these
+  # findings need a person to judge them.
+  weekly:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true' && github.event_name != 'pull_request' && inputs.version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Fetch this repository's secrets
+        uses: ./.github/actions/b1-secrets
+        with:
+          auth-url: ${{ secrets.AUTH_URL }}
+          api-key: ${{ secrets.B1_ORG_API_KEY }}
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY
+
+      - uses: ./.github/actions/setup-node
+        with:
+          aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
+          focus-workspaces: data
+
+      - name: Analyse the code
+        env:
+          WORKSPACE_ROOT: ${{ github.workspace }}
+        run: yarn b1 security source --out-dir "$REPORT_DIR"
+
+      - name: Collect available dependency updates
+        id: collect-ncu
+        if: always()
+        run: |
+          mkdir -p "$REPORT_DIR"
+          yarn dlx npm-check-updates --workspaces --jsonUpgraded > "$REPORT_DIR/ncu.json" || true
+
+      - name: Report outdated dependencies
+        if: always() && steps.collect-ncu.outcome == 'success'
+        run: |
+          yarn b1 report outdated \
+            --input "$REPORT_DIR/ncu.json" \
+            --out-dir "$REPORT_DIR" \
+            --root .
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-weekly-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-reports
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The images this repository publishes (publish-version.yml): known
+  # vulnerabilities in their operating-system packages and bundled dependencies
+  # (Trivy), and a CycloneDX bill of materials for each. Weekly for the newest
+  # published version, because new vulnerabilities are found in an image that
+  # has not changed; or for the `version` a manual run names. Report only.
+  images:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # `<PUBLISH_APP_NAME>-<image>` in the registry, as publish-version.yml
+        # names them.
+        image: [app-server-ts, web-app]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Fetch this repository's secrets
+        uses: ./.github/actions/b1-secrets
+        with:
+          auth-url: ${{ secrets.AUTH_URL }}
+          api-key: ${{ secrets.B1_ORG_API_KEY }}
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY
+
+      - uses: ./.github/actions/setup-node
+        with:
+          aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
+          focus-workspaces: data
+
+      # A repository that has published nothing yet has nothing to scan: that
+      # is a notice, not a failed run every Monday.
+      - name: Find the version and log in to the registry
+        id: release
+        env:
+          # Through env, never pasted into the script: an input is text someone
+          # typed.
+          REQUESTED: ${{ inputs.version }}
+          IMAGE: ${{ matrix.image }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          if [ -z "${PUBLISH_DOCKER_REPOSITORY:-}" ] || [ -z "${PUBLISH_APP_NAME:-}" ]; then
+            echo "::notice title=Image scan skipped::publish-docker-repository and publish-app-name are not provisioned for this repository, so it publishes no images."
+            exit 0
+          fi
+          registry="${PUBLISH_DOCKER_REPOSITORY%%/*}"
+          # <account>.dkr.ecr.<region>.amazonaws.com
+          region=$(echo "$registry" | sed -n 's/^[0-9]*\.dkr\.ecr\.\([a-z0-9-]*\)\.amazonaws\.com$/\1/p')
+          aws ecr get-login-password --region "${region:-eu-central-1}" | docker login --username AWS --password-stdin "$registry"
+          image="${PUBLISH_DOCKER_REPOSITORY}/${PUBLISH_APP_NAME}-${IMAGE}"
+
+          if [ -n "$REQUESTED" ]; then
+            if ! [[ "$REQUESTED" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+              echo "::error title=Security::'$REQUESTED' is not a version."
+              exit 1
+            fi
+            if ! docker manifest inspect "${image}:${REQUESTED}" > /dev/null 2>&1; then
+              echo "::error title=Security::${image}:${REQUESTED} is not in the registry."
+              exit 1
+            fi
+            version="$REQUESTED"
+          else
+            # The newest tag that was published: a tag is a version only once
+            # its images are in the registry. Through the API: tags are not
+            # fetched with the checkout, which keeps no credentials either.
+            tags=$(gh api graphql \
+              -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { refs(refPrefix: "refs/tags/", first: 30, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes { name } } } }' \
+              -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY##*/}" \
+              --jq '.data.repository.refs.nodes[].name')
+            version=""
+            for tag in $tags; do
+              [[ "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || continue
+              if docker manifest inspect "${image}:${tag}" > /dev/null 2>&1; then
+                version="$tag"
+                break
+              fi
+            done
+            if [ -z "$version" ]; then
+              echo "::notice title=Image scan skipped::None of this repository's 30 newest tags has a ${PUBLISH_APP_NAME}-${IMAGE} image in the registry."
+              exit 0
+            fi
+          fi
+          echo "Scanning ${image}:${version}"
+          echo "image=${image}:${version}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Scan the image
+        if: steps.release.outputs.image != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+          IMAGE_REF: ${{ steps.release.outputs.image }}
+          WORKSPACE_ROOT: ${{ github.workspace }}
+        run: yarn b1 security image "$IMAGE_REF" --name "image-$IMAGE" --out-dir "$REPORT_DIR"
+
+      - name: Write the bill of materials
+        if: always() && steps.release.outputs.image != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+          IMAGE_REF: ${{ steps.release.outputs.image }}
+          WORKSPACE_ROOT: ${{ github.workspace }}
+        run: yarn b1 security sbom "$IMAGE_REF" --name "sbom-$IMAGE" --out-dir "$REPORT_DIR"
+
+      - name: Upload the report and the bill of materials
+        if: always() && steps.release.outputs.image != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-image-${{ matrix.image }}-${{ steps.release.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-reports
+          if-no-files-found: warn
+          # The longest GitHub keeps an artifact: a version's bill of materials
+          # is asked for long after its 30 days.
+          retention-days: 90
+
+  # The running application (OWASP ZAP baseline): a spider and passive rules,
+  # no attacks — missing security headers, cookie flags, information leaks. The
+  # stack is a disposable one on the runner, started the way e2e.yml starts it
+  # (its own Postgres, a production build of the web-app); see that file for
+  # why each step is there. Nothing here touches a deployed environment.
+  web:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true' && github.event_name != 'pull_request' && inputs.version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WORKSPACE_ROOT: ${{ github.workspace }}
+      B1_DATABASE_SERVER_TYPE: local
+      B1_AUTHENTICATION_SERVER_TYPE: remote
+      AUTH_URL: ${{ secrets.AUTH_URL }}
+      B1_WEB_APP_COMMAND: node .output/server/index.mjs
+      B1_WEB_APP_NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Fetch this repository's secrets
+        uses: ./.github/actions/b1-secrets
+        with:
+          auth-url: ${{ secrets.AUTH_URL }}
+          api-key: ${{ secrets.B1_ORG_API_KEY }}
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY
+
+      - uses: ./.github/actions/setup-node
+        with:
+          aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ env.B1_SECRET_ACCESS_KEY }}
+          focus-workspaces: app-server-ts web-app data
+
+      - name: Prepare the runner
+        run: yarn b1 prepare-runner
+
+      # Generated for this run, as in e2e.yml: the databases are created empty
+      # on this runner and removed with it.
+      - name: Credentials for the local databases
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          # The value is generated two lines up, not read from anything a
+          # pull request or an input controls.
+          echo "B1_LOCAL_DATABASE_CREDENTIALS=build_one:$password" >> "$GITHUB_ENV" # zizmor: ignore[github-env]
+
+      - name: Build the web-app for production
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          NUXT_TYPECHECK: 'false'
+        run: yarn workspace web-app build
+
+      # The same hook e2e.yml runs: what this repository's own stack needs
+      # before it starts.
+      - name: Prepare this repository's stack
+        if: hashFiles('.github/scripts/e2e-before-stack.sh') != ''
+        run: bash .github/scripts/e2e-before-stack.sh
+
+      - name: Start the application stack
+        run: yarn b1 up
+      - name: Wait for the application stack
+        run: yarn b1 wait-for-stack
+
+      # Not signed in: the baseline sees what anyone on the network sees — the
+      # sign-in redirect, the static assets and the headers on both.
+      - name: Scan the running application
+        run: yarn b1 security web http://localhost:8080 --out-dir "$REPORT_DIR"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: security-web-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-reports
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop the application stack
+        if: always()
+        continue-on-error: true
+        run: yarn b1 down
