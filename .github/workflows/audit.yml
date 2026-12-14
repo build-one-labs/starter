@@ -11,6 +11,12 @@ env:
 
 jobs:
   audit:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' audit ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' audit,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',audit ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',audit,'))
     env:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
@@ -48,23 +54,20 @@ jobs:
             --fail-on critical \
             --no-fail
 
-      # `--workspaces`, not `-ws`. ncu reads `-ws` as the combined short
-      # flags `-w -s`, prints nothing at all and exits 0 — which is how this
-      # check spent its life green without ever having looked at anything.
-      - name: Collect available dependency updates
-        id: collect-ncu
+      # A second advisory source (B1-1860): OSV-Scanner reads yarn.lock against
+      # osv.dev, which aggregates GitHub's advisory database and others. Gated
+      # on the same threshold as the npm audit above. The outdated-dependencies
+      # report that was here is weekly now, in security.yml.
+      - name: Report OSV advisories
+        id: osv
         if: always() && steps.collect-audit.outcome == 'success'
-        run: yarn dlx npm-check-updates --workspaces --jsonUpgraded > audit-reports/ncu.json || true
-
-      - name: Report outdated dependencies
-        if: always() && steps.collect-ncu.outcome == 'success'
         run: |
-          yarn b1 report outdated \
-            --input audit-reports/ncu.json \
+          yarn b1 security advisories \
             --out-dir audit-reports \
-            --root .
+            --fail-on critical \
+            --no-fail
 
-      # audit.json and outdated.json are the full data; the job summary
+      # audit.json and advisories.json are the full data; the job summary
       # tabulates the first rows of each.
       - name: Upload audit reports
         if: always()
@@ -78,13 +81,20 @@ jobs:
       # Last, so that by the time anything fails both reports are written,
       # uploaded and on the run page.
       - name: Enforce the vulnerability gate
-        if: always() && steps.audit.outputs.failing == 'true'
+        if: always() && (steps.audit.outputs.failing == 'true' || steps.osv.outputs.failing == 'true')
         env:
           BLOCKING: ${{ steps.audit.outputs.blocking }}
           CRITICAL: ${{ steps.audit.outputs.critical }}
           HIGH: ${{ steps.audit.outputs.high }}
           MODERATE: ${{ steps.audit.outputs.moderate }}
           LOW: ${{ steps.audit.outputs.low }}
+          OSV_BLOCKING: ${{ steps.osv.outputs.blocking }}
+          AUDIT_FAILING: ${{ steps.audit.outputs.failing }}
         run: |
-          echo "::error::${BLOCKING} advisories at or above 'critical' — ${CRITICAL} critical, ${HIGH} high, ${MODERATE} moderate, ${LOW} low. See the job summary, or audit.json in the run artifacts."
+          # The source that failed the gate comes first: when only OSV-Scanner did, a
+          # message opening with the npm audit's count read "0 advisories" (B1-1895).
+          npm="${BLOCKING:-0} from yarn npm audit (${CRITICAL:-0} critical, ${HIGH:-0} high, ${MODERATE:-0} moderate, ${LOW:-0} low)"
+          osv="${OSV_BLOCKING:-0} from OSV-Scanner"
+          if [ "${AUDIT_FAILING}" = "true" ]; then counts="${npm}, ${osv}"; else counts="${osv}, ${npm}"; fi
+          echo "::error::Advisories at or above 'critical': ${counts}. See the job summary, or audit.json and advisories.json in the run artifacts."
           exit 1

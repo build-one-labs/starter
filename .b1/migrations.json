@@ -139,6 +139,13 @@
     "B1-1813-remove-host-terminal",
     "B1-1813-remove-otel-collector",
     "B1-1854-root-workspace-found-by-the-action",
-    "B1-1847-customer-e2e-speed-ups"
+    "B1-1847-customer-e2e-speed-ups",
+    "B1-1861-e2e-runs-in-the-workflow",
+    "B1-1876-slack-workflow-notifications",
+    "B1-1860-security-checks",
+    "B1-1877-slack-publish-tag-notifications",
+    "B1-1704-fewer-actions-minutes",
+    "B1-1882-shipped-workflows-pass-the-audit",
+    "B1-1895-shipped-workflow-fixes"
   ]
 }

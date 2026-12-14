@@ -13,10 +13,22 @@ on:
 env:
   AWS_REGION: eu-central-1
 
+# A newer push to a pull request cancels the build still running for the older one
+# (B1-1704). Every other run has a group of its own, so none is cancelled or held back.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   detect-changes:
     runs-on: ubuntu-24.04
-    if: github.event_name == 'pull_request'
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (github.event_name == 'pull_request')
     outputs:
       app-server-ts: ${{ steps.filter.outputs.app-server-ts }}
       web-app: ${{ steps.filter.outputs.web-app }}
@@ -39,9 +51,14 @@ jobs:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
     needs: detect-changes
-    if: |
-      always() &&
-      (github.event_name != 'pull_request' || needs.detect-changes.outputs.yarn-lock == 'true')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (!cancelled() &&
+       (github.event_name != 'pull_request' || needs.detect-changes.outputs.yarn-lock == 'true'))
     steps:
       - uses: actions/checkout@v6
       # Provisioned secrets from the auth server's store, with one organization
@@ -61,9 +78,14 @@ jobs:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
     needs: detect-changes
-    if: |
-      always() &&
-      (github.event_name != 'pull_request' || needs.detect-changes.outputs.app-server-ts == 'true')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (!cancelled() &&
+       (github.event_name != 'pull_request' || needs.detect-changes.outputs.app-server-ts == 'true'))
     steps:
       - uses: actions/checkout@v6
       # Provisioned secrets from the auth server's store, with one organization
@@ -85,9 +107,14 @@ jobs:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
     needs: detect-changes
-    if: |
-      always() &&
-      (github.event_name != 'pull_request' || needs.detect-changes.outputs.app-server-ts == 'true')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (!cancelled() &&
+       (github.event_name != 'pull_request' || needs.detect-changes.outputs.app-server-ts == 'true'))
     steps:
       - uses: actions/checkout@v6
       # Provisioned secrets from the auth server's store, with one organization
@@ -109,9 +136,14 @@ jobs:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
     needs: detect-changes
-    if: |
-      always() &&
-      (github.event_name != 'pull_request' || needs.detect-changes.outputs.web-app == 'true')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (!cancelled() &&
+       (github.event_name != 'pull_request' || needs.detect-changes.outputs.web-app == 'true'))
     steps:
       - uses: actions/checkout@v6
       # Provisioned secrets from the auth server's store, with one organization
@@ -135,9 +167,14 @@ jobs:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
     needs: detect-changes
-    if: |
-      always() &&
-      (github.event_name != 'pull_request' || needs.detect-changes.outputs.web-app == 'true')
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+       !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' build ') ||
+         contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' build,') ||
+         contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',build ') ||
+         contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',build,'))) &&
+      (!cancelled() &&
+       (github.event_name != 'pull_request' || needs.detect-changes.outputs.web-app == 'true'))
     steps:
       - uses: actions/checkout@v6
       # Provisioned secrets from the auth server's store, with one organization

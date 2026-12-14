@@ -20,6 +20,12 @@ permissions:
 
 jobs:
   delete-neon-branch:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !(contains(format(' {0} ', vars.B1_DISABLED_WORKFLOWS), ' neon-branch-cleanup ') ||
+        contains(format(' {0},', vars.B1_DISABLED_WORKFLOWS), ' neon-branch-cleanup,') ||
+        contains(format(',{0} ', vars.B1_DISABLED_WORKFLOWS), ',neon-branch-cleanup ') ||
+        contains(format(',{0},', vars.B1_DISABLED_WORKFLOWS), ',neon-branch-cleanup,'))
     env:
       B1_ORG_API_KEY: ${{ secrets.B1_ORG_API_KEY }}
     runs-on: ubuntu-24.04
