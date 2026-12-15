@@ -1143,11 +1143,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@buildone/app-server-tslib@npm:24.3.0-VG.563":
-  version: 24.3.0-VG.563
-  resolution: "@buildone/app-server-tslib@npm:24.3.0-VG.563"
+"@buildone/app-server-tslib@npm:24.3.0-VG.564":
+  version: 24.3.0-VG.564
+  resolution: "@buildone/app-server-tslib@npm:24.3.0-VG.564"
   dependencies:
-    "@buildone/swat-cli": "npm:24.3.0-VG.563"
+    "@buildone/swat-cli": "npm:24.3.0-VG.564"
     "@modelcontextprotocol/ext-apps": "npm:^1.7.5"
     "@modelcontextprotocol/sdk": "npm:^1.32.2"
     "@nestjs/platform-socket.io": "npm:^11.2.1"
@@ -1189,15 +1189,15 @@ __metadata:
     pg: ^8.23.1
     reflect-metadata: ^0.2.2
     rxjs: ^7.8.2
-  checksum: 10c0/3a7c469751d1c7bdb869650f3a8d7e22af1c03e6ba0597c7a3cc346bd2a97c8accda2cd6e3ca548560317772e44579255dc107402f81425fd23af3ba281734d1
+  checksum: 10c0/8cc8c2f2f65aeecd3c225f176996484d0fbbbcea4fa04f039916233535e8bc5a683564076da125f386b253227b2234c3f5813b1a54e472d319037cc7ffd016fd
   languageName: node
   linkType: hard
 
-"@buildone/swat-cli@npm:24.3.0-VG.563":
-  version: 24.3.0-VG.563
-  resolution: "@buildone/swat-cli@npm:24.3.0-VG.563"
+"@buildone/swat-cli@npm:24.3.0-VG.564":
+  version: 24.3.0-VG.564
+  resolution: "@buildone/swat-cli@npm:24.3.0-VG.564"
   dependencies:
-    "@buildone/app-server-tslib": "npm:24.3.0-VG.563"
+    "@buildone/app-server-tslib": "npm:24.3.0-VG.564"
     d3-force: "npm:3.0.0"
     js-yaml: "npm:^4.3.2"
     minimist: "npm:^1.2.8"
@@ -1207,27 +1207,27 @@ __metadata:
   bin:
     b1: bin/build-one.mjs
     build-one: bin/build-one.mjs
-  checksum: 10c0/c190284aaeb8bcd8a140f11a4e5fae86416d7af9b9e121db40459a0e973625cf40972a15bf857ed8a56f7654f6b1fc79267551f6d3efef935a2f01c826762663
+  checksum: 10c0/0607589531472311709c2767d9d7b72f954ac8799deff9c435b048dc06e3b483e59660326f0433cd5e5fb3ccec842de38bb396cd0d729118f7d369a6f0669848
   languageName: node
   linkType: hard
 
-"@buildone/swat-data@npm:24.3.0-VG.563":
-  version: 24.3.0-VG.563
-  resolution: "@buildone/swat-data@npm:24.3.0-VG.563"
-  checksum: 10c0/15f16ee55c4130c13bf475b914712ec97934199bd5def9533e99fc4d8565c8559f78769840ceec88ea485da94224cc6c65ab69c0859c25485f03b8915b7fdeca
+"@buildone/swat-data@npm:24.3.0-VG.564":
+  version: 24.3.0-VG.564
+  resolution: "@buildone/swat-data@npm:24.3.0-VG.564"
+  checksum: 10c0/06fe0564fdf0b23cd4454c8cc5415729d5a95abf302fa320ab25cb97b3dd9fa947e6676bbc97b43c259e946dd43ae4a14e2abf44923ada5cc57e999ca72475a6
   languageName: node
   linkType: hard
 
-"@buildone/swat-vscode@npm:24.3.0-VG.563":
-  version: 24.3.0-VG.563
-  resolution: "@buildone/swat-vscode@npm:24.3.0-VG.563"
-  checksum: 10c0/81677365d4b4fb95eebd1dcf7e2166146601a15b1d99d067e0088313573f62179e8d112264f2eaa5a27fbee81a9d2a1e062a0fc61d085cdc29ad4535dff299ef
+"@buildone/swat-vscode@npm:24.3.0-VG.564":
+  version: 24.3.0-VG.564
+  resolution: "@buildone/swat-vscode@npm:24.3.0-VG.564"
+  checksum: 10c0/020c919e8741143e28985a3cc4b7e85a4c7c91b49332ca3ab6274c24e7841be57ea6aae7de3fe2de5f774f3df032f99fd9e453d40ea7b5bdcb8dd51ee56930af
   languageName: node
   linkType: hard
 
-"@buildone/web-framework-layer@npm:24.3.0-VG.563":
-  version: 24.3.0-VG.563
-  resolution: "@buildone/web-framework-layer@npm:24.3.0-VG.563"
+"@buildone/web-framework-layer@npm:24.3.0-VG.564":
+  version: 24.3.0-VG.564
+  resolution: "@buildone/web-framework-layer@npm:24.3.0-VG.564"
   dependencies:
     "@dagrejs/dagre": "npm:^1.1.8"
     "@egjs/hammerjs": "npm:^2.0.17"
@@ -1312,7 +1312,7 @@ __metadata:
     pinia: ^3.0.4
     vue: ^3.5.46
     vue-router: ^5.5.1
-  checksum: 10c0/a33c33bcf596c1ef0d2847debda712a1bea86c8b4ab0da1354d3342b89022c5d38b22fb15bb2425c80e1ec5f2997feed18cef8a6ff39695305d3bcf137ec2d40
+  checksum: 10c0/e67c95b5a48f8c65326c86ff19734b65d1b1daca88b4ed6022bbb9209ec7effe971889cb3a18aa1730d843f4331fcd254d79b9c4374a948a760ae878c86624d6
   languageName: node
   linkType: hard
 
@@ -9866,8 +9866,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "app-server-ts@workspace:src/app-server-ts"
   dependencies:
-    "@buildone/app-server-tslib": "npm:24.3.0-VG.563"
-    "@buildone/swat-data": "npm:24.3.0-VG.563"
+    "@buildone/app-server-tslib": "npm:24.3.0-VG.564"
+    "@buildone/swat-data": "npm:24.3.0-VG.564"
     "@nestjs/axios": "npm:^4.0.1"
     "@nestjs/cli": "npm:^11.0.0"
     "@nestjs/common": "npm:^11.2.1"
@@ -9929,8 +9929,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "app@workspace:."
   dependencies:
-    "@buildone/swat-cli": "npm:24.3.0-VG.563"
-    "@buildone/swat-vscode": "npm:24.3.0-VG.563"
+    "@buildone/swat-cli": "npm:24.3.0-VG.564"
+    "@buildone/swat-vscode": "npm:24.3.0-VG.564"
     "@eslint/js": "npm:^9.14.0"
     eslint: "npm:^9.19.0"
     eslint-config-prettier: "npm:^10.0.1"
@@ -11997,7 +11997,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "data@workspace:src/data"
   dependencies:
-    "@buildone/swat-data": "npm:24.3.0-VG.563"
+    "@buildone/swat-data": "npm:24.3.0-VG.564"
   languageName: unknown
   linkType: soft
 
@@ -24432,7 +24432,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "web-app@workspace:src/web-app"
   dependencies:
-    "@buildone/web-framework-layer": "npm:24.3.0-VG.563"
+    "@buildone/web-framework-layer": "npm:24.3.0-VG.564"
     "@nuxt/eslint": "npm:^1.3.0"
     "@nuxt/ui": "npm:^4.13.1"
     "@pinia/nuxt": "npm:^0.11.3"
