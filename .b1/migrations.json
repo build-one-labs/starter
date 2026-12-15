@@ -146,6 +146,7 @@
     "B1-1877-slack-publish-tag-notifications",
     "B1-1704-fewer-actions-minutes",
     "B1-1882-shipped-workflows-pass-the-audit",
-    "B1-1895-shipped-workflow-fixes"
+    "B1-1895-shipped-workflow-fixes",
+    "B1-1917-lockfile-audit-refresh"
   ]
 }
