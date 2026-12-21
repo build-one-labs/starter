@@ -44,12 +44,12 @@ inputs:
       issue tracker and the team-skills flag: names, flags, hostnames and identifiers that live in the secret
       store only because that is where provisioning puts them. Masking one protects nothing (the credential beside
       it is what matters) and costs a global search-and-replace over the run's
-      whole output — `portainer-account` holds "b1", and masking it once redacted
+      whole output — the former `portainer-account` held "b1", and masking it once redacted
       "b1" from image names, package names and branch names across an entire
       workflow, emptying the version output that every publish job reads.
 
       Anything that authenticates is deliberately absent and should stay absent:
-      the AWS pair, every *_API_KEY, PORTAINER_PASSWORD, GITHUB_TOKEN.
+      the AWS pair, every *_API_KEY, GITHUB_TOKEN.
 
       Declaring it here rather than as a flag on the secret keeps the decision in
       a reviewed file. Whoever can write a shared organization or global secret
@@ -58,14 +58,11 @@ inputs:
       repository.
     required: false
     default: >-
+      arcane-url
       auth-url
       b1-team-skills
       issue-tracker
       neon-project-id
-      portainer-account
-      portainer-environment
-      portainer-url
-      portainer-username
       publish-app-name
       publish-docker-repository
   require:

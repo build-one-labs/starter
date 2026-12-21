@@ -1,26 +1,21 @@
 name: Deploy Release
-run-name: Deploy Release ${{ inputs.version }} to stack ${{ inputs.stack-id || inputs.stack-name || inputs.profile }}
+run-name: Deploy Release ${{ inputs.version }} to stack ${{ inputs.stack-name }}
 
-# Dispatched by the Release & Deploy screen's "Deploy" action. Deploys a released
-# version to a Portainer stack — either updating an existing stack (`stack-id`) or
-# creating a new one (`stack-name` + `endpoint-id` + `domain`).
+# Dispatched by the B1 MCP's deploy tools, or by hand. Deploys a released
+# version to an Arcane project, named by its agent (`endpoint`) and project
+# (`stack-name`): updated when it exists, created when it does not (which needs
+# `app-url`). Keep the run title's shape: deploy history is read from it.
 on:
   workflow_dispatch:
     inputs:
-      stack-id:
-        description: 'Portainer stack ID (update an existing stack; leave blank to create a new one)'
-        required: false
-        default: ''
+      endpoint:
+        description: 'Arcane agent, by name'
+        required: true
       stack-name:
-        description: 'New stack name (create a new stack; requires endpoint-id + app-url)'
-        required: false
-        default: ''
-      endpoint-id:
-        description: 'Portainer endpoint id (required when creating a new stack)'
-        required: false
-        default: ''
+        description: 'Arcane project on that agent, by name (created when it does not exist)'
+        required: true
       app-url:
-        description: 'App URL to serve the new stack at, without https://, e.g. app.example.com (required when creating)'
+        description: 'App URL to serve a new project at, without https://, e.g. app.example.com (required when creating)'
         required: false
       repository:
         description: 'Source repository (org/repo) recorded on the new stack'
@@ -34,12 +29,12 @@ on:
         description: 'Deployment config file name (under .deploy/)'
         required: false
         default: standalone.docker-compose.yml
-      portainer-url:
-        description: 'Portainer URL (leave empty for the PORTAINER_URL secret)'
+      arcane-url:
+        description: 'Arcane URL (leave empty for the arcane-url secret)'
         required: false
         default: ''
-      portainer-api-key:
-        description: 'Portainer API key (leave empty for the PORTAINER_API_KEY secret)'
+      arcane-api-key:
+        description: 'Arcane API key (leave empty for the arcane-api-key secret)'
         required: false
         default: ''
       env-vars:
@@ -50,24 +45,14 @@ on:
         description: 'Names of secret-store secrets to set as stack env vars (comma or newline separated). Names only — the values are resolved in the job.'
         required: false
         default: ''
-      profile:
-        description: 'Deployment profile to deploy (a b1_infra_deployment_profile in the repository). With it, stack-name only labels the run.'
-        required: false
-        default: ''
   workflow_call:
     inputs:
-      stack-id:
+      endpoint:
         type: string
-        required: false
-        default: ''
+        required: true
       stack-name:
         type: string
-        required: false
-        default: ''
-      endpoint-id:
-        type: string
-        required: false
-        default: ''
+        required: true
       app-url:
         type: string
         required: false
@@ -84,11 +69,11 @@ on:
         type: string
         required: false
         default: standalone.docker-compose.yml
-      portainer-url:
+      arcane-url:
         type: string
         required: false
         default: ''
-      portainer-api-key:
+      arcane-api-key:
         type: string
         required: false
         default: ''
@@ -97,10 +82,6 @@ on:
         required: false
         default: ''
       env-secrets:
-        type: string
-        required: false
-        default: ''
-      profile:
         type: string
         required: false
         default: ''
@@ -131,7 +112,7 @@ jobs:
         with:
           auth-url: ${{ secrets.AUTH_URL }}
           api-key: ${{ secrets.B1_ORG_API_KEY }}
-          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY PORTAINER_API_KEY PORTAINER_URL PUBLISH_APP_NAME PUBLISH_DOCKER_REPOSITORY
+          require: B1_ACCESS_KEY_ID B1_SECRET_ACCESS_KEY PUBLISH_APP_NAME PUBLISH_DOCKER_REPOSITORY
       - uses: ./.github/actions/setup-node
         with:
           aws-access-key-id: ${{ env.B1_ACCESS_KEY_ID }}
@@ -166,38 +147,18 @@ jobs:
             git -c advice.detachedHead=false checkout "${TARGET}"
           fi
       - name: Generate deployment files
-        if: inputs.profile == ''
         env:
           WORKSPACE_ROOT: .
         run: npx b1 generate deployment
-      # B1-1275: a stack described by a deployment profile object — rendered from the
-      # repository's blueprint data, created or updated by name, then observed until
-      # every service is ready. The profile and version reach the command through the
-      # environment: a dispatch input interpolated into `run:` could inject a command.
-      - name: Deploy with profile
-        if: inputs.profile != ''
+      - name: Deploy to Arcane
         env:
-          WORKSPACE_ROOT: .
-          B1_DEPLOY_PROFILE: ${{ inputs.profile }}
+          # Every input reaches the deploy through the environment, not expanded into
+          # the script: a crafted value would run commands in a job holding the Arcane key.
           B1_DEPLOY_VERSION: ${{ steps.version.outputs.version }}
-          B1_DEPLOY_ENV_VARS: ${{ inputs.env-vars }}
-          B1_DEPLOY_ENV_SECRETS: ${{ inputs.env-secrets }}
-          PORTAINER_URL: ${{ inputs.portainer-url || env.PORTAINER_URL }}
-          PORTAINER_API_KEY: ${{ inputs.portainer-api-key || env.PORTAINER_API_KEY }}
-          AUTH_URL: ${{ env.AUTH_URL || secrets.AUTH_URL }}
-        run: npx b1 deploy "${B1_DEPLOY_VERSION}" --profile "${B1_DEPLOY_PROFILE}"
-      - name: Deploy to Portainer
-        if: inputs.profile == ''
-        env:
-          B1_INPUT_PORTAINER_URL: ${{ inputs.portainer-url }}
-          B1_INPUT_PORTAINER_API_KEY: ${{ inputs.portainer-api-key }}
-          B1_STEPS_VERSION_VERSION: ${{ steps.version.outputs.version }}
           B1_INPUT_DEPLOYMENT_CONFIG: ${{ inputs.deployment-config }}
-          B1_INPUT_STACK_ID: ${{ inputs.stack-id }}
+          B1_INPUT_ENDPOINT: ${{ inputs.endpoint }}
           B1_INPUT_STACK_NAME: ${{ inputs.stack-name }}
-          B1_INPUT_ENDPOINT_ID: ${{ inputs.endpoint-id }}
           B1_INPUT_REPOSITORY: ${{ inputs.repository }}
-          # Through the environment, not expanded into the script: a crafted value would run commands in this job.
           B1_DEPLOY_APP_URL: ${{ inputs.app-url }}
           WORKSPACE_ROOT: .
           PUBLISH_DOCKER_REPOSITORY: ${{ env.PUBLISH_DOCKER_REPOSITORY }}
@@ -208,23 +169,20 @@ jobs:
           # the names asked for.
           B1_DEPLOY_ENV_VARS: ${{ inputs.env-vars }}
           B1_DEPLOY_ENV_SECRETS: ${{ inputs.env-secrets }}
-          # The auth server this deploy ran against, carried into the stack Env: every
+          # An input wins; otherwise the arcane-url / arcane-api-key secrets, which the
+          # b1-secrets action fetched into the job as ARCANE_URL / ARCANE_API_KEY.
+          ARCANE_URL: ${{ inputs.arcane-url || env.ARCANE_URL }}
+          ARCANE_API_KEY: ${{ inputs.arcane-api-key || env.ARCANE_API_KEY }}
+          # The auth server this deploy ran against, carried into the project's .env: every
           # service in the generated compose reads `${AUTH_URL:-http://auth_server:3000}`,
           # and that default only exists in a stack with a local auth server. b1 deploy
           # sets it on every deploy of a remote-auth stack, overwriting what the stack has.
           AUTH_URL: ${{ env.AUTH_URL || secrets.AUTH_URL }}
         run: |
-          # From the environment, not expanded into this script: a stored value containing a
-          # quote or $( would break the step or run commands in a job holding credentials.
-          PORTAINER_URL="${B1_INPUT_PORTAINER_URL:-${PORTAINER_URL:-}}"
-          PORTAINER_KEY="${B1_INPUT_PORTAINER_API_KEY:-${PORTAINER_API_KEY:-}}"
           npx b1 deploy \
-            "${B1_STEPS_VERSION_VERSION}" \
+            "${B1_DEPLOY_VERSION}" \
             ".deploy/${B1_INPUT_DEPLOYMENT_CONFIG}" \
-            "${B1_INPUT_STACK_ID}" \
-            "$PORTAINER_URL" \
-            "$PORTAINER_KEY" \
+            --endpoint="${B1_INPUT_ENDPOINT}" \
             --stack-name="${B1_INPUT_STACK_NAME}" \
-            --endpoint-id="${B1_INPUT_ENDPOINT_ID}" \
             --app-url="${B1_DEPLOY_APP_URL}" \
             --repository="${B1_INPUT_REPOSITORY}"
