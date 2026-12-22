@@ -148,6 +148,7 @@
     "B1-1882-shipped-workflows-pass-the-audit",
     "B1-1895-shipped-workflow-fixes",
     "B1-1917-lockfile-audit-refresh",
-    "B1-2027-arcane-replaces-portainer"
+    "B1-2027-arcane-replaces-portainer",
+    "B1-2084-migration-history-check"
   ]
 }

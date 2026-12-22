@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { runFrameworkMigrations } from '@buildone/app-server-tslib/framework';
+import { checkMigrationHistory, runFrameworkMigrations } from '@buildone/app-server-tslib/framework';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
@@ -13,6 +13,8 @@ async function runMigrations() {
   console.log('Framework migrations completed');
 
   console.log('Running database migrations...');
+  // Stops when Drizzle would skip one of this code's app_db migrations (B1-2084).
+  await checkMigrationHistory(pool, './drizzle', 'app_db');
   await migrate(db, { migrationsFolder: './drizzle' });
   console.log('Migrations completed');
 
