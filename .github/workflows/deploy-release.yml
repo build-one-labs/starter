@@ -4,15 +4,24 @@ run-name: Deploy Release ${{ inputs.version }} to stack ${{ inputs.stack-name }}
 # Dispatched by the B1 MCP's deploy tools, or by hand. Deploys a released
 # version to an Arcane project, named by its agent (`endpoint`) and project
 # (`stack-name`): updated when it exists, created when it does not (which needs
-# `app-url`). Keep the run title's shape: deploy history is read from it.
+# `app-url`). With `platform: cloudflare` it deploys to the Cloudflare Worker
+# `stack-name` instead, which has no agent. Keep the run title's shape: deploy
+# history is read from it.
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: 'Where the stack runs: an Arcane project, or a Cloudflare Worker'
+        type: choice
+        options:
+          - arcane
+          - cloudflare
+        default: arcane
       endpoint:
-        description: 'Arcane agent, by name'
-        required: true
+        description: 'Arcane agent, by name. Required for Arcane, empty for Cloudflare'
+        required: false
       stack-name:
-        description: 'Arcane project on that agent, by name (created when it does not exist)'
+        description: 'Arcane project on that agent, or Cloudflare Worker, by name (created when it does not exist)'
         required: true
       app-url:
         description: 'App URL to serve a new project at, without https://, e.g. app.example.com (required when creating)'
@@ -45,11 +54,24 @@ on:
         description: 'Names of secret-store secrets to set as stack env vars (comma or newline separated). Names only — the values are resolved in the job.'
         required: false
         default: ''
+      sleep-after:
+        description: 'Cloudflare only: idle time before a container sleeps, e.g. 10m or 2h (default 10m)'
+        required: false
+        default: ''
+      instance-type:
+        description: 'Cloudflare only: container instance type, e.g. standard-1'
+        required: false
+        default: ''
   workflow_call:
     inputs:
+      platform:
+        type: string
+        required: false
+        default: arcane
       endpoint:
         type: string
-        required: true
+        required: false
+        default: ''
       stack-name:
         type: string
         required: true
@@ -82,6 +104,14 @@ on:
         required: false
         default: ''
       env-secrets:
+        type: string
+        required: false
+        default: ''
+      sleep-after:
+        type: string
+        required: false
+        default: ''
+      instance-type:
         type: string
         required: false
         default: ''
@@ -150,13 +180,24 @@ jobs:
         env:
           WORKSPACE_ROOT: .
         run: npx b1 generate deployment
-      - name: Deploy to Arcane
+      # A Cloudflare deploy pulls the release's images from ECR to push them into the
+      # account's registry, so Docker is logged in to ECR first.
+      - name: Log in to ECR
+        if: inputs.platform == 'cloudflare'
+        run: |
+          REGISTRY="${PUBLISH_DOCKER_REPOSITORY%%/*}"
+          aws ecr get-login-password --region "${AWS_REGION}" | \
+            docker login --username AWS --password-stdin "${REGISTRY}"
+      - name: Deploy
         env:
           # Every input reaches the deploy through the environment, not expanded into
           # the script: a crafted value would run commands in a job holding the Arcane key.
           B1_DEPLOY_VERSION: ${{ steps.version.outputs.version }}
           B1_INPUT_DEPLOYMENT_CONFIG: ${{ inputs.deployment-config }}
+          B1_INPUT_PLATFORM: ${{ inputs.platform || 'arcane' }}
           B1_INPUT_ENDPOINT: ${{ inputs.endpoint }}
+          B1_INPUT_SLEEP_AFTER: ${{ inputs.sleep-after }}
+          B1_INPUT_INSTANCE_TYPE: ${{ inputs.instance-type }}
           B1_INPUT_STACK_NAME: ${{ inputs.stack-name }}
           B1_INPUT_REPOSITORY: ${{ inputs.repository }}
           B1_DEPLOY_APP_URL: ${{ inputs.app-url }}
@@ -171,6 +212,8 @@ jobs:
           B1_DEPLOY_ENV_SECRETS: ${{ inputs.env-secrets }}
           # An input wins; otherwise the arcane-url / arcane-api-key secrets, which the
           # b1-secrets action fetched into the job as ARCANE_URL / ARCANE_API_KEY.
+          # A Cloudflare deploy reads CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID and
+          # NEON_DEPLOYMENTS_PROJECT_ID / NEON_DEPLOYMENTS_API_KEY the same way.
           ARCANE_URL: ${{ inputs.arcane-url || env.ARCANE_URL }}
           ARCANE_API_KEY: ${{ inputs.arcane-api-key || env.ARCANE_API_KEY }}
           # The auth server this deploy ran against, carried into the project's .env: every
@@ -182,7 +225,10 @@ jobs:
           npx b1 deploy \
             "${B1_DEPLOY_VERSION}" \
             ".deploy/${B1_INPUT_DEPLOYMENT_CONFIG}" \
+            --platform="${B1_INPUT_PLATFORM}" \
             --endpoint="${B1_INPUT_ENDPOINT}" \
             --stack-name="${B1_INPUT_STACK_NAME}" \
             --app-url="${B1_DEPLOY_APP_URL}" \
-            --repository="${B1_INPUT_REPOSITORY}"
+            --repository="${B1_INPUT_REPOSITORY}" \
+            --sleep-after="${B1_INPUT_SLEEP_AFTER}" \
+            --instance-type="${B1_INPUT_INSTANCE_TYPE}"
