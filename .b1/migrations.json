@@ -151,6 +151,8 @@
     "B1-2027-arcane-replaces-portainer",
     "B1-2084-migration-history-check",
     "B1-2085-cloudflare-deploy-platform",
-    "B1-2037-auth-users-table"
+    "B1-2037-auth-users-table",
+    "B1-1880-smoke-test-allows-report-only",
+    "B1-1879-production-images-without-npm"
   ]
 }
