@@ -150,6 +150,7 @@
     "B1-1917-lockfile-audit-refresh",
     "B1-2027-arcane-replaces-portainer",
     "B1-2084-migration-history-check",
-    "B1-2085-cloudflare-deploy-platform"
+    "B1-2085-cloudflare-deploy-platform",
+    "B1-2037-auth-users-table"
   ]
 }
